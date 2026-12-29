@@ -81,7 +81,7 @@ export function world(o) {
     const t = el.querySelector(`[data-t="${k}"]`), txt = (o.tags && o.tags[k]) || ''; want[k] = !!(o.out && k in o.out);
     if (t.textContent !== txt) t.textContent = txt; t.classList.toggle('on', !!txt);
   }
-  if (o.view !== 'setup') cars();
+  if (o.view !== 'setup') cars(); else if (!isOut) IDS.forEach(k => put(k, CARS[k].x, CARS[k].z, CARS[k].yaw * Math.PI / 180)); // signing in: just parked
   const h = `<div class="wt">${o.title ? `<h1>${o.title}</h1>` : ''}${o.sub ? `<p>${o.sub}</p>` : ''}</div>${o.right || ''}`; if (top._h !== h) { top._h = h; top.innerHTML = h; }
   if (first || moved) { el.classList.toggle('jump', first); aim(); if (first) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('jump'))); first = false; }
   el.dataset.view = view;
