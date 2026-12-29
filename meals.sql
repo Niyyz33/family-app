@@ -1,0 +1,22 @@
+insert into fam_meals (name, ingredients, quick) select * from (values
+ ('Spaghetti bolognese', array['Beef mince','Spaghetti','Pasta sauce','Onions','Garlic','Parmesan'], false),
+ ('Tacos', array['Beef mince','Taco shells','Lettuce','Tomatoes','Cheese','Sour cream','Salsa'], true),
+ ('Chicken stir fry', array['Chicken thighs','Broccoli','Capsicum','Carrots','Soy sauce','Rice'], true),
+ ('Butter chicken', array['Chicken thighs','Butter chicken sauce','Rice','Naan','Cream'], true),
+ ('Steak, potatoes and salad', array['Steaks','Potatoes','Salad mix','Cucumber'], true),
+ ('Roast chicken and veg', array['Whole chicken','Potatoes','Carrots','Pumpkin','Gravy'], false),
+ ('Homemade pizza', array['Pizza bases','Pizza sauce','Mozzarella','Ham','Mushrooms','Capsicum'], true),
+ ('Burgers', array['Beef patties','Burger buns','Cheese','Lettuce','Tomatoes','Potato chips'], true),
+ ('Baked salmon and greens', array['Salmon fillets','Broccolini','Potatoes','Lemon'], true),
+ ('Lasagne', array['Beef mince','Lasagne sheets','Pasta sauce','Milk','Butter','Flour','Mozzarella'], false),
+ ('Chicken schnitzel and salad', array['Chicken schnitzels','Salad mix','Potatoes','Lemon'], true),
+ ('Sausages and mash', array['Sausages','Potatoes','Peas','Gravy','Butter'], true),
+ ('Thai green curry', array['Chicken thighs','Green curry paste','Coconut milk','Beans','Rice','Basil'], true),
+ ('Fried rice', array['Rice','Eggs','Bacon','Frozen peas','Carrots','Soy sauce'], true),
+ ('Creamy chicken pasta', array['Chicken breast','Pasta','Cream','Garlic','Spinach','Parmesan'], true),
+ ('Slow-cooked lamb', array['Lamb shoulder','Potatoes','Carrots','Garlic','Rosemary'], false),
+ ('Fish tacos', array['White fish','Tortillas','Cabbage','Avocado','Limes','Mayonnaise'], true),
+ ('Chicken noodle soup', array['Chicken breast','Noodles','Carrots','Celery','Chicken stock'], false),
+ ('Barbecue', array['Sausages','Steaks','Bread','Onions','Coleslaw'], true),
+ ('Nachos', array['Corn chips','Beef mince','Kidney beans','Cheese','Avocado','Sour cream','Salsa'], true)
+) v where not exists (select 1 from fam_meals);
