@@ -34,25 +34,15 @@ export function occurs(ev, day) {
 export const eventsOn = (events, day) => events.filter(e => occurs(e, day)).sort((a, b) => (a.start_time || '').localeCompare(b.start_time || '') || a.title.localeCompare(b.title));
 export const isAway = (s, person, day) => s.events.some(e => e.kind === 'away' && e.people.includes(person) && occurs(e, day));
 
-// ---------- dinner: yes | late | no | away | off (not asked) | unknown
+// ---------- dinner: everyone is home unless they said no or are away on the calendar. Returns yes | no | away
 export function dinnerStatus(s, person, day) {
   const a = s.answers.find(x => x.person === person && x.day === day);
-  if (a) return a.answer;                       // a real answer always beats the calendar
-  if (isAway(s, person, day)) return 'away';
-  const p = s.people.find(x => x.id === person);
-  return p && p.ask_dinner === false ? 'off' : 'unknown';
-}
-export function dinnerCount(s, day) {
-  const by = { yes: [], late: [], no: [], away: [], off: [], unknown: [] };
-  for (const p of s.people) by[dinnerStatus(s, p.id, day)].push(p.name);
-  return by;
+  if (a) return a.answer === 'no' ? 'no' : 'yes';  // a real answer always beats the calendar
+  return isAway(s, person, day) ? 'away' : 'yes';
 }
 export function headcountText(s, day) {
-  const c = dinnerCount(s, day), out = [];
-  out.push(c.yes.length ? `${c.yes.length} home` : 'Nobody has said yes');
-  if (c.late.length) out.push(`save a plate for ${listNames(c.late)}`);
-  if (c.unknown.length) out.push(`no answer from ${listNames(c.unknown)}`);
-  return out.join(', ') + '.';
+  const home = s.people.filter(p => dinnerStatus(s, p.id, day) === 'yes'), out = s.people.filter(p => !home.includes(p)).map(p => p.name);
+  return !home.length ? 'Nobody is home for dinner.' : !out.length ? `All ${home.length} are home.` : `${home.length} home. Not home: ${listNames(out)}.`;
 }
 const hash = (t) => { let h = 2166136261; for (const c of t) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 export function suggestMeals(s, day, { quick = false, skip = 0, count = 4 } = {}) {
@@ -196,9 +186,7 @@ export function dueNotifications(s, now) {
   const within = (from, to) => t >= from && t < to;
   const plan = s.plans.find(p => p.day === day);
   const meal = plan && plan.meal_name ? `It's ${plan.meal_name}. ` : '';
-  const waiting = s.people.filter(p => dinnerStatus(s, p.id, day) === 'unknown');
-  if (within('14:00', '15:00')) for (const p of waiting) send(`dinner1:${day}`, p.id, 'dinner', 'Home for dinner tonight?', `${meal}Tap to answer.`, 'answer');
-  if (within('16:00', '17:00')) for (const p of waiting) send(`dinner2:${day}`, p.id, 'dinner', 'Still need your answer for dinner', `${meal}Are you home tonight?`, 'answer');
+  if (within('14:00', '15:00')) for (const p of s.people) if (p.ask_dinner !== false && dinnerStatus(s, p.id, day) === 'yes') send(`dinner1:${day}`, p.id, 'dinner', 'Not home for dinner tonight?', `${meal}Tap to say so. Otherwise you're counted in.`, 'answer');
   if (within('16:30', '17:30') && plan && plan.cook) send(`cook:${day}`, plan.cook, 'dinner', plan.meal_name ? `Cooking ${plan.meal_name} tonight` : "You're cooking tonight", headcountText(s, day), 'dinner');
   if (within('10:00', '12:00') && new Date(day + 'T00:00:00Z').getUTCDay() === 6 && !(s.weeks || []).some(w => w.week === nextWeek(day) && w.locked_at))
     for (const p of s.people) if (!isAway(s, p.id, day)) send(`week:${day}`, p.id, 'dinner', "Time to pick next week's dinners", 'Vote for what you feel like, or lock in the recipes.', 'dinner', 480);

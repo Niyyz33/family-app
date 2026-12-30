@@ -67,7 +67,7 @@ input[type=checkbox]{-webkit-appearance:auto;appearance:auto;width:24px;height:2
 .five{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-top:20px;text-align:center;font-size:13px;line-height:1.3}
 .five>div{display:grid;justify-items:center;align-content:start;gap:2px;font-weight:600}
 .five .av{width:46px;height:46px;font-size:19px;margin-bottom:5px;transition:opacity .3s,transform .3s var(--spring)}
-.five .f-no .av{opacity:.38;transform:scale(.86)}.five .s-unknown .av{opacity:1;background:none!important;color:var(--dim);border:2px dashed var(--dim);transform:none}
+.five .f-no .av{opacity:.38;transform:scale(.86)}
 .five span:last-child{font-weight:500}
 .tonight{padding:2px 2px 4px}
 .meal{display:block;background:none;border:0;padding:2px 0;font-size:34px;font-weight:700;line-height:1.08;letter-spacing:-.025em;text-align:left;color:var(--ink)}
@@ -151,3 +151,4 @@ a.btn{display:grid;place-items:center;text-decoration:none;text-align:center}
 .check.pick{border-top:1px solid var(--line);padding:9px 0;min-height:52px}.check.pick .grow{flex:1;min-width:0;overflow-wrap:anywhere}
 .steps{margin:0;padding-left:24px}.steps li{padding:5px 0;overflow-wrap:anywhere}
 .stick{position:sticky;bottom:0;background:var(--bg);padding:10px 0;margin-bottom:-10px;z-index:1}
+.said>span{flex:1;min-width:0}.said>.btn{flex:none;max-width:60%}

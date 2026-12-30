@@ -5,20 +5,19 @@ const at = (d, t) => C.toInstant(d, t), D = '2026-12-23';
 const ev = (o) => ({ id: 'e', title: 'X', kind: 'event', people: [], start_day: D, end_day: D, repeat: 'none', ...o });
 const keys = (s, t, d = D) => C.dueNotifications(s, at(d, t)).map(n => n.key.split(':')[0] + '>' + n.person);
 test('brisbane day rolls at local midnight', () => { assert.equal(C.localDay('2026-12-22T14:00:00Z'), D); assert.equal(C.localDay('2026-12-22T13:59:00Z'), '2026-12-22'); });
-test('2pm asks everyone, 4pm only those with no answer', () => {
-  const s = S(); assert.deepEqual(keys(s, '13:59'), []); assert.equal(keys(s, '14:00').length, 3);
-  s.answers = [{ person: 'a', day: D, answer: 'yes' }, { person: 'b', day: D, answer: 'no' }];
-  assert.deepEqual(keys(s, '16:00'), ['dinner2>c']);
-  s.answers.push({ person: 'c', day: D, answer: 'late' }); assert.deepEqual(keys(s, '16:00'), []);
+test('everyone is home unless they say no or are away; one 2pm reminder, none at 4pm', () => {
+  const s = S(); assert.equal(C.dinnerStatus(s, 'a', D), 'yes'); assert.deepEqual(keys(s, '13:59'), []); assert.equal(keys(s, '14:00').length, 3); assert.deepEqual(keys(s, '16:00'), []);
+  s.answers = [{ person: 'a', day: D, answer: 'no' }, { person: 'b', day: D, answer: 'late' }]; assert.equal(C.dinnerStatus(s, 'b', D), 'yes'); assert.deepEqual(keys(s, '14:00'), ['dinner1>b', 'dinner1>c']);
+  s.answers[0].answer = 'yes'; assert.equal(C.dinnerStatus(s, 'a', D), 'yes');
 });
-test('answering early means no 2pm question; away and opted-out are not asked', () => {
-  const s = S({ answers: [{ person: 'a', day: D, answer: 'yes' }], events: [ev({ kind: 'away', people: ['b'], start_day: '2026-12-20', end_day: '2026-12-27' })] });
-  s.people[2].ask_dinner = false; assert.deepEqual(keys(s, '14:00'), []); assert.equal(C.dinnerStatus(s, 'b', '2026-12-28'), 'unknown');
+test('away people are not counted or reminded; switching the reminder off still counts you in', () => {
+  const s = S({ events: [ev({ kind: 'away', people: ['b'], start_day: '2026-12-20', end_day: '2026-12-27' })] }); s.people[2].ask_dinner = false;
+  assert.deepEqual(keys(s, '14:00'), ['dinner1>a']); assert.equal(C.dinnerStatus(s, 'b', D), 'away'); assert.equal(C.dinnerStatus(s, 'c', D), 'yes'); assert.equal(C.dinnerStatus(s, 'b', '2026-12-28'), 'yes');
   s.answers.push({ person: 'b', day: D, answer: 'yes' }); assert.equal(C.dinnerStatus(s, 'b', D), 'yes');
 });
 test('cook gets the headcount at 4:30', () => {
-  const s = S({ plans: [{ day: D, meal_name: 'Tacos', cook: 'a' }], answers: [{ person: 'a', day: D, answer: 'yes' }, { person: 'b', day: D, answer: 'late' }] });
-  const n = C.dueNotifications(s, at(D, '16:30')).find(x => x.key.startsWith('cook')); assert.equal(n.person, 'a'); assert.equal(n.body, '1 home, save a plate for B, no answer from C.');
+  const s = S({ plans: [{ day: D, meal_name: 'Tacos', cook: 'a' }] }), body = () => C.dueNotifications(s, at(D, '16:30')).find(x => x.key.startsWith('cook')).body;
+  assert.equal(body(), 'All 3 are home.'); s.answers = [{ person: 'b', day: D, answer: 'no' }]; assert.equal(body(), '2 home. Not home: B.'); s.answers = ['a', 'b', 'c'].map(person => ({ person, day: D, answer: 'no' })); assert.equal(body(), 'Nobody is home for dinner.');
 });
 test('car clashes: overlap yes, touching no, other car no', () => {
   const b = [{ id: 1, car: 'm', status: 'booked', starts: at(D, '14:00'), ends: at(D, '16:00') }];

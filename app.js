@@ -77,8 +77,9 @@ function scene() { // the picture at the top follows what is true right now
   for (const c of S.cars) { const k = artOf(c); if (tab === 'cars' && !kitchen()) tags[k] = out[k] ? `${nm(out[k].person)} ${isMe(out[k].person) ? 'have' : 'has'} it` : c.name; else if ((tab === 'today' || kitchen()) && out[k]) tags[k] = nm(out[k].person); }
   world({ view: kitchen() ? 'kitchen' : tab, time: t, ...topBar, lit: !!planOf(tab === 'dinner' ? dinnerDay : d).meal_name, bins: bin.length ? (bin.some(h => h.id === 'green') ? 'green' : 'yellow') : '', out, tags });
 }
-const ANS = { yes: ['Home', 'yes'], late: ['Late, save a plate', 'late'], no: ['Not home', 'no'], away: ['Away', 'no'], off: ['Not asked', 'no'], unknown: ['No answer yet', 'no'] };
-const answerBtns = (day) => { const a = C.dinnerStatus(S, me, day); return `<div class="btns">${[['yes', 'Yes'], ['late', 'Late'], ['no', 'No']].map(([k, l]) => `<button class="btn ${a === k ? '' : 'alt'}" aria-pressed="${a === k}" data-do="answer" data-day="${day}" data-a="${k}">${l}</button>`).join('')}</div>`; };
+const ANS = { yes: ['Home', 'yes'], no: ['Not home', 'no'], away: ['Away', 'no'] };
+// Everyone is counted in, so the only thing to press is "I'm not home" (and a way back if plans change).
+const homeRow = (day) => { const st = C.dinnerStatus(S, me, day), when = day === today() ? 'tonight' : 'on ' + C.niceDay(day); return `<div class="said"><span>${st === 'yes' ? `You're counted in ${when}` : st === 'away' ? `You're away ${when}` : `You're not home ${when}`}</span><button class="btn alt" data-do="answer" data-day="${day}" data-a="${st === 'yes' ? 'no' : 'yes'}">${st === 'yes' ? "I'm not home" : "I'm home after all"}</button></div>`; };
 const planOf = (day) => S.plans.find(p => p.day === day) || {};
 const carName = (id) => (S.cars.find(c => c.id === id) || {}).name || 'car';
 const myNo = (b) => (b.objections || []).find(o => isMe(o.person)), claimOf = (id) => S.bookings.find(b => b.id === id);
@@ -87,10 +88,10 @@ const bLine = (b) => `<div class="row">${av(P(b.person))}<div class="grow"><b>${
 const askCards = () => S.bookings.filter(b => isMe(b.person)).map(b => { const os = (b.objections || []).filter(o => !o.reply); return os.length ? `<div class="card ask"><h3>The ${esc(carName(b.car))} doesn't work for ${esc(C.listNames(os.map(o => P(o.person).name)))}</h3>${os.filter(o => o.note).map(o => `<p>${esc(P(o.person).name)}: ${esc(o.note)}</p>`).join('')}<p class="dim">You claimed ${esc(C.span(b.starts, b.ends, today()))}.</p><div class="btns"><button class="btn" data-do="release" data-id="${b.id}">Let it go</button><button class="btn alt" data-do="keep" data-id="${b.id}">I still need it</button></div></div>` : ''; }).join('');
 const evWho = (e) => e.people.length ? C.listNames(e.people.map(p => P(p).name)) : 'Everyone';
 const evRow = (e) => `<button class="row" data-do="event" data-id="${e.id}"><span class="dots">${(e.people.length ? e.people : S.people.map(p => p.id)).slice(0, 5).map(p => dot(P(p).color)).join('')}</span><span class="grow"><b>${esc(e.title)}</b><br><span class="dim">${[e.start_time ? C.niceTime(e.start_time) + (e.end_time ? ' to ' + C.niceTime(e.end_time) : '') : e.end_day > e.start_day && e.repeat === 'none' ? 'Until ' + C.niceDay(e.end_day, today()) : 'All day', evWho(e)].map(esc).join(' · ')}</span></span></button>`;
-const alertsCard = () => 'Notification' in window && Notification.permission === 'default' || ('Notification' in window && Notification.permission === 'granted' && !mine().alerts) ? `<div class="card ask"><h3>Turn on notifications</h3><p class="dim">For the dinner question, car bookings and bin night.</p><div class="btns"><button class="btn" data-do="alerts">Turn on</button></div></div>` : '';
+const alertsCard = () => 'Notification' in window && Notification.permission === 'default' || ('Notification' in window && Notification.permission === 'granted' && !mine().alerts) ? `<div class="card ask"><h3>Turn on notifications</h3><p class="dim">For dinner, car bookings and bin night.</p><div class="btns"><button class="btn" data-do="alerts">Turn on</button></div></div>` : '';
 
-const SHORT = { yes: ['Home', 'yes'], late: ['Late', 'late'], no: ['Out', 'no'], away: ['Away', 'no'], off: ['Not asked', 'no'], unknown: ['Waiting', 'no'] };
-let again = false, lastTab = '';
+const SHORT = { yes: ['Home', 'yes'], no: ['Out', 'no'], away: ['Away', 'no'] };
+let lastTab = '';
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 function slide() { // the page comes in from the side its tab is on
   if (lastTab === tab) return; const k = Object.keys(TABN), dir = !lastTab ? 0 : Math.sign(k.indexOf(tab) - k.indexOf(lastTab)); lastTab = tab;
@@ -98,16 +99,14 @@ function slide() { // the page comes in from the side its tab is on
 }
 const face = (p, day) => { const st = C.dinnerStatus(S, p.id, day), [l, c] = SHORT[st]; return `<div class="f-${c} s-${st}">${av(p)}<span>${esc(p.name)}</span><span class="${c}">${l}</span></div>`; };
 function vToday() {
-  const st = C.dinnerStatus(S, me, today()), done = ['yes', 'late', 'no', 'away', 'off'].includes(st);
   const d = today(), plan = planOf(d), tm = C.addDays(d, 1), due = [d, tm].flatMap(x => S.house.filter(h => C.houseDue(h, x)).map(h => [h, x]));
   const bk = S.bookings.filter(b => b.status === 'booked' && C.localDay(b.starts) <= tm), evs = C.eventsOn(S.events, d), ev2 = C.eventsOn(S.events, tm);
-  const wait = S.people.filter(p => C.dinnerStatus(S, p.id, d) === 'unknown'), sorted = plan.meal_name && !wait.length;
   return head(C.niceDay(d), weatherLine(d, C.localTime()), `<button class="av me" style="background:${esc(mine().color)}" data-do="settings" aria-label="Your settings">${esc(mine().name[0])}</button>`)
     + alertsCard() + askCards() + notesBlock()
     + (weekend() && !weekRow(C.nextWeek(d)).locked_at ? `<div class="card ask"><h3>Next week's dinners</h3><p class="dim">Not picked yet. The groceries go on the shopping list for you.</p><div class="btns"><button class="btn" data-do="planweek" data-week="${C.nextWeek(d)}">Pick the recipes</button></div></div>` : '')
     + (S.shop ? `<div class="card shop"><h3>${isMe(S.shop.person) ? "You're" : esc(P(S.shop.person).name) + ' is'} at the shops</h3><p class="dim">Since ${C.niceTime(C.localTime(S.shop.at))}</p><div class="btns"><button class="btn" data-do="tab" data-k="shopping">${isMe(S.shop.person) ? 'Open the list' : 'Add something'}</button></div></div>` : '')
-    + `<section class="tonight"><p class="dim">${sorted ? 'Tonight is sorted' : 'Dinner tonight'}</p><button class="meal" data-do="tab" data-k="dinner">${plan.meal_name ? esc(plan.meal_name) : 'Not decided yet'}</button>${plan.cook ? `<p class="dim">${isMe(plan.cook) ? "You're" : esc(P(plan.cook).name) + ' is'} cooking</p>` : ''}
-      ${done && !again ? '' : `<p class="q">Are you home for dinner?</p>${answerBtns(d)}`}<div class="five">${S.people.map(p => face(p, d)).join('')}</div>${done && !again ? `<div class="said"><span>You said: <b>${ANS[st][0]}</b></span><button class="link" data-do="again">Change</button></div>` : ''}</section>`
+    + `<section class="tonight"><p class="dim">Dinner tonight</p><button class="meal" data-do="tab" data-k="dinner">${plan.meal_name ? esc(plan.meal_name) : 'Not decided yet'}</button>${plan.cook ? `<p class="dim">${isMe(plan.cook) ? "You're" : esc(P(plan.cook).name) + ' is'} cooking</p>` : ''}
+      <div class="five">${S.people.map(p => face(p, d)).join('')}</div>${homeRow(d)}</section>`
     + (due.length ? `<h2>Around the house</h2><div class="card list">${due.map(([h, x]) => `<div class="row"><div class="grow"><b>${h.kind === 'bin' ? esc(h.label) + ' bin' : 'Cleaners'}</b><p class="dim">${h.kind === 'bin' ? (x === d ? 'Collected today' : 'Put it out tonight') : x === d ? 'Here today' : 'Tomorrow, tidy your room tonight'}</p></div></div>`).join('')}</div>` : '')
     + (bk.length ? `<h2>Cars</h2><div class="card list">${bk.map(bLine).join('')}</div>` : '')
     + (evs.length || ev2.length ? `<h2>What's on</h2>${evs.length ? `<div class="card list">${evs.map(evRow).join('')}</div>` : ''}${ev2.length ? `<p class="aisle">Tomorrow</p><div class="card list">${ev2.map(evRow).join('')}</div>` : ''}` : '')
@@ -158,7 +157,7 @@ function vDinner() {
     + (plan.meal_name || has ? '' : `<h2>Ideas</h2><div class="chips" style="margin-bottom:10px"><button class="chip" data-do="quick" aria-pressed="${quick}">Quick ones only</button><button class="chip" data-do="more">Show others</button></div>
        ${ms.length ? `<div class="card list">${ms.map(m => `<div class="row"><button class="itm" data-do="recipe" data-id="${m.id}"><span class="grow"><b>${esc(m.name)}</b>${m.quick ? '<br><span class="dim">Quick</span>' : ''}</span></button><button class="chip" data-do="pick" data-id="${m.id}">Pick</button></div>`).join('')}</div>` : '<div class="card"><p>No recipes saved yet. Add a few your family likes.</p></div>'}`)
     + weekRecipes(d, plan) + (plan.meal_name ? '' : '<button class="btn alt wide" data-do="own">Something else</button>')
-    + `<div class="card" style="margin-top:14px"><b>Are you home${d === t ? ' tonight' : ''}?</b>${answerBtns(d)}<div class="who" style="margin-top:16px">${whoList(d)}</div></div>`
+    + `<div class="card" style="margin-top:14px"><b>Who's home${d === t ? ' tonight' : ''}</b><div class="who" style="margin-top:10px">${whoList(d)}</div>${homeRow(d)}</div>`
     + (first || !thisWeek ? '' : nextDinners())
     + `<button class="link" data-do="meals">Our recipes (${S.meals.length})</button>`;
 }
@@ -248,7 +247,7 @@ function eventSheet(e) {
       await call('event_save', { ...o, id: e && e.id, title, kind, people: ppl, repeat: picked('repeat')[0] || 'none' }); toast('Saved');
       if (wantCar) { bookSheet({ day: o.start_day, from: o.start_time, to: o.end_time || (o.start_time < '21:00' ? String(+o.start_time.slice(0, 2) + 2).padStart(2, '0') + o.start_time.slice(2) : '23:59'), note: title }); return false; }
     });
-  const upd = () => { const k = picked('kind')[0]; $$('[data-hide]', sheet).forEach(el => el.hidden = el.dataset.hide.split(' ').includes(k)); $$('.two[data-hide]', sheet).forEach(el => el.style.display = el.hidden ? 'none' : ''); $$('label.check', sheet).forEach(el => el.style.display = el.hidden ? 'none' : ''); $('#wholab').textContent = k === 'birthday' ? 'Whose birthday? (if family)' : k === 'away' ? "Who's away?" : 'Who?'; $('#whohint').textContent = k === 'away' ? "They won't be asked about dinner while they're away." : k === 'birthday' ? "They won't get the reminder." : 'Pick nobody if it is for everyone.'; $('#d1lab').textContent = k === 'birthday' ? 'Date' : 'First day'; };
+  const upd = () => { const k = picked('kind')[0]; $$('[data-hide]', sheet).forEach(el => el.hidden = el.dataset.hide.split(' ').includes(k)); $$('.two[data-hide]', sheet).forEach(el => el.style.display = el.hidden ? 'none' : ''); $$('label.check', sheet).forEach(el => el.style.display = el.hidden ? 'none' : ''); $('#wholab').textContent = k === 'birthday' ? 'Whose birthday? (if family)' : k === 'away' ? "Who's away?" : 'Who?'; $('#whohint').textContent = k === 'away' ? "They won't be counted for dinner while they're away." : k === 'birthday' ? "They won't get the reminder." : 'Pick nobody if it is for everyone.'; $('#d1lab').textContent = k === 'birthday' ? 'Date' : 'First day'; };
   $('[data-chips=kind]', sheet).addEventListener('click', () => { if (!e && picked('kind')[0] !== 'event' && picked('people').join() === me && !sheet._p) { sheet._p = 1; $$('[data-chips=people] .chip', sheet).forEach(c => c.setAttribute('aria-pressed', 'false')); } setTimeout(upd); });
   sheet._p = 0; $('#e2').onchange = () => { if ($('#e3').value < $('#e2').value) $('#e3').value = $('#e2').value; }; upd();
   const del = $('[data-del]', sheet); if (del) del.onclick = async () => { if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'Tap again to delete'; return; } if (await send('event_delete', { id: e.id }, 'Deleted')) close(); };
@@ -333,7 +332,7 @@ function settingsSheet() {
   const p = mine();
   open('Your settings', `<p class="dim">Signed in as ${esc(p.name)}. Notifications are ${p.alerts ? 'on' : 'off'}.</p><div class="btns"><button type="button" class="btn alt" data-do="alerts">${p.alerts ? 'Send a test' : 'Turn on notifications'}</button></div>
     <h2 style="margin-top:22px;font-size:18px">Tell me about</h2>${Object.entries(C.TYPES).map(([k, l]) => `<label class="check"><input type="checkbox" name="t" value="${k}" ${p.off_types.includes(k) ? '' : 'checked'}>${l}</label>`).join('')}
-    <h2 style="margin-top:18px;font-size:18px">Dinner</h2><label class="check"><input type="checkbox" name="ask" ${p.ask_dinner ? 'checked' : ''}>Ask me if I'm home</label>
+    <h2 style="margin-top:18px;font-size:18px">Dinner</h2><label class="check"><input type="checkbox" name="ask" ${p.ask_dinner ? 'checked' : ''}>Remind me at 2pm to say if I'm not home</label>
     <h2 style="margin-top:18px;font-size:18px">Quiet hours</h2><p class="dim">Messages wait until the morning.</p><div class="two"><div><label for="q1">From</label><input id="q1" type="time" name="qf" value="${p.quiet_from || ''}"></div><div><label for="q2">Until</label><input id="q2" type="time" name="qt" value="${p.quiet_to || ''}"></div></div>
     <div class="btns"><button class="btn">Save</button></div><h2 style="margin-top:22px;font-size:18px">Who has notifications on</h2><div class="card who">${S.people.map(x => `<div>${dot(x.color)}<span>${esc(x.name)}</span><span class="${x.alerts ? 'yes' : 'no'}">${x.alerts ? 'On' : 'Off'}</span></div>`).join('')}</div><p class="dim" style="margin-top:12px">Weather from Open-Meteo.com</p><button type="button" class="link" data-do="switch">I'm not ${esc(p.name)}</button>`,
     async (f) => { const on = f.getAll('t'); await call('prefs', { ask_dinner: !!f.get('ask'), off_types: Object.keys(C.TYPES).filter(t => !on.includes(t)), quiet_from: f.get('qf'), quiet_to: f.get('qt') }); toast('Saved'); });
@@ -372,13 +371,12 @@ function setup() {
 
 // ---------- taps
 const addItems = (t) => { const items = t.split(/[,\n]/).map(x => x.trim()).filter(Boolean).map(name => ({ id: uid(), name: (name[0].toUpperCase() + name.slice(1)).slice(0, 80) })); if (items.length) later('grocery_add', { items }); };
-const go = (k) => { close(); if (k === 'answer') { dinnerDay = today(); tab = 'today'; draw(); window.scrollTo(0, 0); if (S && code && me) open('Home for dinner tonight?', `${planOf(today()).meal_name ? `<p>It's ${esc(planOf(today()).meal_name)}.</p>` : ''}${answerBtns(today())}`); return; }  if (k.startsWith('claim:')) { tab = 'cars'; draw(); window.scrollTo(0, 0); if (S && me) claimSheet(claimOf(k.slice(6))); return; }
+const go = (k) => { close(); if (k === 'answer') { dinnerDay = today(); tab = 'today'; draw(); window.scrollTo(0, 0); if (S && code && me) open('Dinner tonight', `${planOf(today()).meal_name ? `<p>It's ${esc(planOf(today()).meal_name)}.</p>` : ''}${homeRow(today())}`); return; }  if (k.startsWith('claim:')) { tab = 'cars'; draw(); window.scrollTo(0, 0); if (S && me) claimSheet(claimOf(k.slice(6))); return; }
   tab = TABN[k] ? k : 'today'; draw(); window.scrollTo(0, 0); };
 const DO = {
   tab: (d) => go(d.k), close, settings: settingsSheet, alerts, browser: () => { sessionStorage.fam_browser = 1; setup(); }, retry: setup,
   iam: (d) => { me = d.id; store.set('me', me); draw(); if (kitchen()) { awake(true); refresh(); } else refresh().then(keepSub); }, switch: async () => { await dropSub(); close(); me = null; store.del('me'); people = S.people; setup(); },
-  again: () => { again = true; draw(); },
-  answer: (d) => { again = false; const a = S.answers.find(x => x.person === me && x.day === d.day); if (a) a.answer = d.a; else S.answers.push({ person: me, day: d.day, answer: d.a }); if (sheet.open) close(); draw(); send('dinner_answer', { day: d.day, answer: d.a }).then(j => { if (!j) refresh(); else toast({ yes: "You're in", late: "They'll save you a plate", no: 'No dinner for you' }[d.a]); }); },
+  answer: (d) => { const a = S.answers.find(x => x.person === me && x.day === d.day); if (a) a.answer = d.a; else S.answers.push({ person: me, day: d.day, answer: d.a }); if (sheet.open) close(); draw(); send('dinner_answer', { day: d.day, answer: d.a }).then(j => { if (!j) refresh(); else toast({ yes: "You're counted in", no: "You're down as not home" }[d.a]); }); },
   dday: (d) => { dinnerDay = d.day; skip = 0; draw(); }, quick: () => { quick = !quick; skip = 0; draw(); }, more: () => { skip++; draw(); },
   vote: (d) => send('vote', { day: C.nextWeek(today()), meal_id: d.id, on: !!d.on }), clearmeal: () => send('plan', { day: dinnerDay, meal_id: null }), meals: () => mealsSheet(), ingredients: (d) => ingredientSheet(mealOf(d.id)), recipe: (d) => recipeSheet(mealOf(d.id)), planweek: (d) => planSheet(d.week),
   pick: async (d) => { const m = S.meals.find(x => x.id === d.id); if (await send('plan', { day: dinnerDay, meal_id: m.id }) && m.ingredients.length && !weekRow(C.weekOf(dinnerDay)).meals.includes(m.id)) ingredientSheet(m); },
