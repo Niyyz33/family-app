@@ -146,3 +146,8 @@ a.btn{display:grid;place-items:center;text-decoration:none;text-align:center}
 .kitchen #world{max-width:none;height:44vh}.kitchen main{max-width:none;padding:22px 26px 24px}.kitchen #wtop{padding:26px 30px 0}.kitchen #wtop h1{font-size:clamp(48px,7vw,92px);line-height:1}.kitchen #wtop p{font-size:clamp(17px,2vw,24px);max-width:none;margin-top:8px}
 .kitchen .meal{font-size:clamp(34px,4.4vw,56px);margin:0}.kitchen .kl{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-top:1px solid var(--line);font-size:19px}.kitchen .kl span{text-align:right;color:var(--dim)}.kitchen h2+.kl{border-top:0}.kitchen .kl>*{min-width:0}.klist{font-size:19px}.kitchen h2{margin:20px 0 4px}
 @media (min-width:820px) and (orientation:landscape){body.kitchen{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);height:100dvh;overflow:hidden}.kitchen #world{height:100dvh;margin:0;width:100%}.kitchen #app{overflow:auto;height:100dvh}.kitchen main{margin:0;border-radius:0;min-height:100%}}
+
+.amt{font-weight:650;color:var(--acc);font-size:15px;overflow-wrap:anywhere}.row>.amt{text-align:right;max-width:45%}
+.check.pick{border-top:1px solid var(--line);padding:9px 0;min-height:52px}.check.pick .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.steps{margin:0;padding-left:24px}.steps li{padding:5px 0;overflow-wrap:anywhere}
+.stick{position:sticky;bottom:0;background:var(--bg);padding:10px 0;margin-bottom:-10px;z-index:1}

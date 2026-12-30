@@ -56,7 +56,8 @@ export function headcountText(s, day) {
 }
 const hash = (t) => { let h = 2166136261; for (const c of t) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 export function suggestMeals(s, day, { quick = false, skip = 0, count = 4 } = {}) {
-  const recent = new Set(s.plans.filter(p => p.meal_id && p.day !== day && Math.abs(daysBetween(p.day, day)) <= 10).map(p => p.meal_id));
+  const wk = weekOf(day), near = (s.weeks || []).filter(w => w.week !== wk && Math.abs(daysBetween(w.week, wk)) <= 7).flatMap(w => w.meals);
+  const recent = new Set(s.plans.filter(p => p.meal_id && p.day !== day && Math.abs(daysBetween(p.day, day)) <= 10).map(p => p.meal_id).concat(near));
   let pool = s.meals.filter(m => !quick || m.quick);
   const fresh = pool.filter(m => !recent.has(m.id)); if (fresh.length >= count) pool = fresh;
   const votes = (m) => s.votes.filter(v => v.day === day && v.meal_id === m.id).length;
@@ -120,16 +121,63 @@ export const AISLES = ['Fruit and veg', 'Meat and fish', 'Bakery', 'Dairy and eg
 const WORDS = [
   ['Freezer', 'frozen|ice cream|fish fingers|hash brown|ice block'],
   ['Household', 'toilet paper|paper towel|tissue|dishwash|detergent|bin bag|bin liner|shampoo|conditioner|soap|toothpaste|deodorant|sponge|foil|cling wrap|baking paper|bleach|cleaner|batter(y|ies)|razor|sunscreen'],
-  ['Pantry', 'peanut butter|coconut milk|coconut cream|tomato paste|tomato sauce|tinned|canned|tin of|stock|chicken salt|pasta sauce|passata|soy sauce|fish sauce|oyster sauce|bbq sauce|curry paste|taco|pepper(corn)?s?$|garlic powder|onion powder|potato chips|rice crackers'],
+  ['Pantry', 'peanut butter|butter chicken sauce|simmer sauce|corn chips|kidney beans|baked beans|black beans|coconut milk|coconut cream|tomato paste|tomato sauce|tinned|canned|tin of|stock|chicken salt|pasta sauce|passata|soy sauce|fish sauce|oyster sauce|bbq sauce|curry paste|taco|pepper(corn)?s?$|garlic powder|onion powder|potato chips|rice crackers'],
   ['Drinks', 'juice|coke|soft drink|sparkling|mineral water|coffee|tea|tea bags|beer|wine|cordial|kombucha|milo'],
-  ['Meat and fish', 'chicken|beef|mince|lamb|pork|bacon|ham|sausages?|steaks?|salmon|fish|prawns?|turkey|chorizo|salami|schnitzels?'],
+  ['Meat and fish', 'chickens?|beef|mince|lamb|pork|bacon|ham|sausages?|steaks?|salmon|fish|prawns?|turkey|chorizo|salami|schnitzels?'],
   ['Dairy and eggs', 'milk|cheese|parmesan|mozzarella|feta|halloumi|yogh?urt|butter|cream|eggs?|sour cream|tofu'],
-  ['Bakery', 'bread|rolls?|wraps?|buns?|bagels?|muffins?|croissants?|sourdough|pizza bases?|naan|pita'],
-  ['Fruit and veg', 'apples?|bananas?|oranges?|lemons?|limes?|avocados?|tomato(es)?|onions?|garlic|ginger|potato(es)?|carrots?|broccoli|broccolini|spinach|lettuce|salad|cucumbers?|capsicums?|zucchinis?|mushrooms?|corn|beans?|peas|pumpkin|berries|strawberries|blueberries|grapes|mango(es)?|celery|cabbage|coriander|basil|parsley|chill?ies|chill?i|herbs|coleslaw|bok choy|cauliflower|watermelon'],
+  ['Bakery', 'bread|rolls?|wraps?|buns?|bagels?|muffins?|croissants?|sourdough|pizza bases?|naan|pita|tortillas?'],
+  ['Fruit and veg', 'apples?|bananas?|oranges?|lemons?|limes?|avocados?|tomato(es)?|onions?|garlic|ginger|potato(es)?|carrots?|broccoli|broccolini|spinach|lettuce|salad|cucumbers?|capsicums?|zucchinis?|mushrooms?|corn|beans?|peas|pumpkin|berries|strawberries|blueberries|grapes|mango(es)?|celery|cabbage|coriander|basil|parsley|chill?ies|chill?i|herbs|rosemary|thyme|mint|coleslaw|bok choy|cauliflower|watermelon'],
   ['Pantry', 'rice|pasta|spaghetti|noodles?|flour|sugar|oil|vinegar|cereal|oats|weet-?bix|vegemite|jam|honey|sauce|spices?|salt|chips|crackers|biscuits|chocolate|nuts|chickpeas|lentils|mayo|mayonnaise|mustard|gravy|lasagne sheets|breadcrumbs|salsa|pesto|olives|snacks|muesli bars'],
 ].map(([a, w]) => [a, new RegExp(`(^|[^a-z])(${w})($|[^a-z])`, 'i')]);
 export const aisleFor = (name) => (WORDS.find(([, r]) => r.test(name.trim())) || ['Other'])[0];
-export const sameItem = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const itemKey = (n) => n.trim().toLowerCase().replace(/\s+/g, ' ').replace(/oes$/, 'o').replace(/ies$/, 'y').replace(/([^s])s$/, '$1'); // Carrot and Carrots are one thing
+export const sameItem = (a, b) => itemKey(a) === itemKey(b);
+
+// ---------- recipes: "1.5 kg beef mince" is an amount and a name, and amounts add up across recipes
+const UNITS = 'kg|g|ml|l|cans?|jars?|packs?|bunch(?:es)?|bottles?|tubs?|loaf|loaves|cups?|heads?|bags?', FR = { '½': .5, '¼': .25, '¾': .75 };
+const LINE = new RegExp(`^(\\d+\\/\\d+|\\d+(?:\\.\\d+)?|[½¼¾])\\s*(?:(${UNITS})\\b\\s*)?(?:of\\s+)?(\\S.*)$`, 'i');
+const oneUnit = (u) => { u = (u || '').toLowerCase(); return u === 'loaves' ? 'loaf' : u === 'bunches' ? 'bunch' : u.length > 2 ? u.replace(/s$/, '') : u; };
+export function parseLine(line) {
+  const t = line.trim(), m = t.match(LINE), cap = (x) => x[0].toUpperCase() + x.slice(1);
+  if (!m) return { name: t && cap(t), n: null, unit: '' };
+  let n = FR[m[1]] ?? (m[1].includes('/') ? m[1].split('/').reduce((a, b) => a / b) : +m[1]), unit = oneUnit(m[2]);
+  if (!Number.isFinite(n)) n = null; if (unit === 'kg' || unit === 'l') { n *= 1000; unit = unit === 'kg' ? 'g' : 'ml'; }
+  return { name: cap(m[3]), n, unit };
+}
+export function addUp(parts) {
+  const by = {}; for (const { n, unit } of parts) if (n) by[unit] = (by[unit] || 0) + n;
+  const r = (x) => String(Math.round(x * 100) / 100), many = (u) => u === 'loaf' ? 'loaves' : u === 'bunch' ? 'bunches' : u + 's';
+  return Object.entries(by).map(([u, n]) => !u ? r(n) : u === 'g' || u === 'ml' ? (n >= 1000 ? `${r(n / 1000)} ${u === 'g' ? 'kg' : 'L'}` : `${r(n)} ${u}`) : `${r(n)} ${n > 1 ? many(u) : u}`).join(' + ') || null;
+}
+// ---------- the week's dinners. Weeks start on Monday: locked in on Saturday, bought on Sunday.
+export const weekOf = (day) => addDays(day, -((new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7));
+export const nextWeek = (day) => addDays(weekOf(day), 7);
+export const haveKey = (meal, name) => `${meal}|${itemKey(name)}`;
+// Which of a week's ingredients are already in the trolley, from the shopping items that were ticked off.
+export const withGot = (weeks, bought) => weeks.map(w => ({ ...w, got: bought.flatMap(g => (g.for_meals || []).filter(e => e.startsWith(w.week + ':')).map(e => haveKey(e.slice(11), g.name))) }));
+// Everything the locked-in recipes still need, one line per ingredient.
+export function weekNeeds(meals, weeks) {
+  const need = new Map();
+  for (const w of weeks) for (const id of new Set(w.meals)) {
+    const m = meals.find(x => x.id === id); if (!m) continue;
+    for (const line of m.ingredients) {
+      const p = parseLine(line); if (!p.name) continue;
+      const key = itemKey(p.name), hk = haveKey(id, p.name); if ((w.have || []).includes(hk) || (w.got || []).includes(hk)) continue;
+      const x = need.get(key) || { key, name: p.name, parts: [], for_meals: [] }; x.parts.push(p); const e = `${w.week}:${id}`; if (!x.for_meals.includes(e)) x.for_meals.push(e); need.set(key, x);
+    }
+  }
+  return [...need.values()].map(({ parts, ...x }) => ({ ...x, amount: addUp(parts), aisle: aisleFor(x.name) }));
+}
+// What to change on the shopping list so it matches the recipes. Things people typed in themselves are never taken off.
+export function groceryPlan(open, meals, weeks, today) {
+  const from = weekOf(today), need = new Map(weekNeeds(meals, weeks.filter(w => w.week >= from)).map(x => [x.key, x])), update = [], remove = [];
+  for (const g of open) {
+    const key = itemKey(g.name), x = need.get(key), mine = g.for_meals || [];
+    if (x) { need.delete(key); if (g.amount !== x.amount || mine.join() !== x.for_meals.join()) update.push({ id: g.id, amount: x.amount, for_meals: x.for_meals }); }
+    else if (mine.some(e => e.slice(0, 10) >= from)) { if (g.added_by) update.push({ id: g.id, amount: null, for_meals: [] }); else remove.push(g.id); }
+  }
+  return { insert: [...need.values()].map(({ name, amount, aisle, for_meals }) => ({ name, amount, aisle, for_meals, added_by: null })), update, remove };
+}
 
 // ---------- notifications
 export const TYPES = { dinner: 'Dinner', shopping: 'Shopping', cars: 'Cars', calendar: 'Calendar', house: 'Bins and cleaners', notes: 'Heads-ups' };
@@ -152,6 +200,8 @@ export function dueNotifications(s, now) {
   if (within('14:00', '15:00')) for (const p of waiting) send(`dinner1:${day}`, p.id, 'dinner', 'Home for dinner tonight?', `${meal}Tap to answer.`, 'answer');
   if (within('16:00', '17:00')) for (const p of waiting) send(`dinner2:${day}`, p.id, 'dinner', 'Still need your answer for dinner', `${meal}Are you home tonight?`, 'answer');
   if (within('16:30', '17:30') && plan && plan.cook) send(`cook:${day}`, plan.cook, 'dinner', plan.meal_name ? `Cooking ${plan.meal_name} tonight` : "You're cooking tonight", headcountText(s, day), 'dinner');
+  if (within('10:00', '12:00') && new Date(day + 'T00:00:00Z').getUTCDay() === 6 && !(s.weeks || []).some(w => w.week === nextWeek(day) && w.locked_at))
+    for (const p of s.people) if (!isAway(s, p.id, day)) send(`week:${day}`, p.id, 'dinner', "Time to pick next week's dinners", 'Vote for what you feel like, or lock in the recipes.', 'dinner', 480);
   for (const b of s.bookings) {
     const gap = +new Date(b.starts) - +new Date(now);
     if (b.status !== 'booked' || gap <= 0 || gap > 3600e3 || +new Date(b.starts) - +new Date(b.created_at) < 3600e3) continue;

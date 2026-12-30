@@ -91,3 +91,30 @@ test('cars keep to the road and start and finish in the right place', () => {
     assert.ok(r[0].blink);
   }
 });
+
+test('recipe lines: amounts read, and add up across recipes', () => {
+  assert.deepEqual(C.parseLine('1.5 kg beef mince'), { name: 'Beef mince', n: 1500, unit: 'g' }); assert.deepEqual(C.parseLine('3 limes'), { name: 'Limes', n: 3, unit: '' });
+  assert.deepEqual(C.parseLine('2 cans of coconut milk'), { name: 'Coconut milk', n: 2, unit: 'can' }); assert.deepEqual(C.parseLine('Soy sauce'), { name: 'Soy sauce', n: null, unit: '' }); assert.equal(C.parseLine('1/2 cabbage').n, .5); assert.equal(C.parseLine('2L milk').n, 2000);
+  assert.equal(C.addUp([C.parseLine('800 g mince'), C.parseLine('1 kg mince')]), '1.8 kg'); assert.equal(C.addUp([C.parseLine('1 bunch basil'), C.parseLine('2 bunches basil')]), '3 bunches'); assert.equal(C.addUp([C.parseLine('Rice')]), null);
+  assert.ok(C.sameItem('Tomatoes', 'tomato')); assert.ok(C.sameItem('Carrots', 'carrot')); assert.ok(!C.sameItem('Milk', 'Coconut milk'));
+});
+const M = [{ id: 'm1', name: 'Tacos', ingredients: ['1 kg beef mince', '4 tomatoes', 'Salsa'] }, { id: 'm2', name: 'Bolognese', ingredients: ['800 g Beef Mince', '1 tomato', '2 onions'] }], SAT = '2027-01-02', W = '2027-01-04';
+const apply = (list, p) => { let n = 0; return [...list.filter(g => !p.remove.includes(g.id)).map(g => ({ ...g, ...(p.update.find(u => u.id === g.id) || {}) })), ...p.insert.map(x => ({ ...x, id: 'n' + n++ }))]; };
+test('weeks start on Monday; on Saturday and Sunday the next week is two days or one day away', () => { assert.equal(C.nextWeek(SAT), W); assert.equal(C.nextWeek('2027-01-03'), W); assert.equal(C.weekOf(W), W); assert.equal(C.nextWeek(W), '2027-01-11'); });
+test('locking in recipes: one line per ingredient, added up, then stable', () => {
+  const w = [{ week: W, meals: ['m1', 'm2'], have: [] }], list = apply([], C.groceryPlan([], M, w, SAT)), f = (n) => list.find(g => g.name === n);
+  assert.equal(list.length, 4); assert.equal(f('Beef mince').amount, '1.8 kg'); assert.equal(f('Tomatoes').amount, '5'); assert.deepEqual(f('Beef mince').for_meals, [W + ':m1', W + ':m2']);
+  assert.deepEqual(C.groceryPlan(list, M, w, SAT), { insert: [], update: [], remove: [] });
+  const less = apply(list, C.groceryPlan(list, M, [{ ...w[0], meals: ['m2'] }], SAT)); assert.deepEqual(less.map(g => g.name + (g.amount || '')).sort(), ['Beef mince800 g', 'Onions2', 'Tomatoes1']);
+  assert.equal(apply(list, C.groceryPlan(list, M, [], SAT)).length, 0);
+});
+test('typed-in items survive, cupboard items stay off, bought items are not asked for twice', () => {
+  const typed = { id: 'x', name: 'onion', added_by: 'a', amount: null, for_meals: [] }, w = { week: W, meals: ['m2'], have: [C.haveKey('m2', 'Tomatoes')] };
+  const on = apply([typed], C.groceryPlan([typed], M, [w], SAT)); assert.equal(on.length, 2); assert.equal(on[0].amount, '2');
+  assert.deepEqual(apply(on, C.groceryPlan(on, M, [], SAT)), [typed]);
+  const [g] = C.withGot([{ ...w, meals: ['m1', 'm2'], have: [] }], [{ name: 'Beef mince', for_meals: [W + ':m2'] }]); assert.equal(C.weekNeeds(M, [g]).find(x => x.name === 'Beef mince').amount, '1 kg');
+  const old = [{ id: 'o', name: 'Lemons', amount: '2', for_meals: ['2026-12-21:m9'], added_by: null }]; assert.deepEqual(C.groceryPlan(old, M, [], SAT).remove, []);
+});
+test('Saturday 10am: a nudge to pick dinners, unless they are locked in', () => {
+  assert.deepEqual(keys(S(), '10:00', SAT), ['week>a', 'week>b', 'week>c']); assert.deepEqual(keys(S({ weeks: [{ week: W, meals: ['m1'], locked_at: 'x' }] }), '10:00', SAT), []); assert.deepEqual(keys(S(), '10:00', '2027-01-03'), []);
+});

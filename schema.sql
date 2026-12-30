@@ -32,6 +32,13 @@ create table if not exists fam_settings (key text primary key, value jsonb not n
 alter table fam_cars add column if not exists usual text[] not null default '{}';
 alter table fam_house add column if not exists auto boolean not null default false;
 
+-- 30 Dec 2026: a week of dinners is locked in on Saturday and its groceries go on the shopping list
+-- have = 'meal id|ingredient' already in the cupboard; for_meals = 'week:meal id' on each shopping item the plan put there
+create table if not exists fam_weeks (week date primary key check (extract(isodow from week) = 1), meals uuid[] not null default '{}', have text[] not null default '{}', locked_by text references fam_people on delete set null, locked_at timestamptz);
+alter table fam_groceries add column if not exists amount text;
+alter table fam_groceries add column if not exists for_meals text[] not null default '{}';
+alter table fam_meals add column if not exists method text;
+
 -- Two people booking the same car at the same second: the lock makes the second one wait and then see the clash.
 create or replace function fam_book(p_id uuid, p_car text, p_person text, p_starts timestamptz, p_ends timestamptz, p_note text) returns boolean
 language plpgsql set search_path = public as $$
@@ -46,7 +53,7 @@ drop function if exists fam_give_car(uuid,text);
 revoke all on function fam_book(uuid,text,text,timestamptz,timestamptz,text) from public, anon, authenticated;
 grant execute on function fam_book(uuid,text,text,timestamptz,timestamptz,text) to service_role;
 do $$ declare t text; begin
-  foreach t in array array['fam_people','fam_meals','fam_answers','fam_plans','fam_votes','fam_groceries','fam_shops','fam_cars','fam_bookings','fam_objections','fam_events','fam_house','fam_info','fam_push_subs','fam_sent','fam_outbox','fam_bad_codes','fam_notes','fam_photos','fam_cal','fam_settings'] loop
+  foreach t in array array['fam_people','fam_meals','fam_answers','fam_plans','fam_votes','fam_groceries','fam_shops','fam_cars','fam_bookings','fam_objections','fam_events','fam_house','fam_info','fam_push_subs','fam_sent','fam_outbox','fam_bad_codes','fam_notes','fam_photos','fam_cal','fam_settings','fam_weeks'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on table %I from anon, authenticated', t);
     execute format('grant all on table %I to service_role', t);

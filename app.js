@@ -34,7 +34,7 @@ async function call(action, o = {}) {
 // Ticks and new items on the shopping list are kept on the phone and sent when there is signal (supermarkets are bad for this).
 function replay(s) {
   for (const { action, o } of queue) {
-    if (action === 'grocery_add') for (const i of o.items) { if (!s.groceries.some(g => g.id === i.id || (!g.bought_at && C.sameItem(g.name, i.name)))) s.groceries.push({ id: i.id, name: i.name, aisle: C.aisleFor(i.name), added_by: me, bought_at: null }); }
+    if (action === 'grocery_add') for (const i of o.items) { if (!s.groceries.some(g => g.id === i.id || (!g.bought_at && C.sameItem(g.name, i.name)))) s.groceries.push({ id: i.id, name: i.name, aisle: C.aisleFor(i.name), added_by: me, bought_at: null, for_meals: [] }); }
     if (action === 'grocery_tick') { const g = s.groceries.find(x => x.id === o.id); if (g) { g.bought_at = o.on ? new Date().toISOString() : null; g.bought_by = o.on ? me : null; } }
   }
   return s;
@@ -104,6 +104,7 @@ function vToday() {
   const wait = S.people.filter(p => C.dinnerStatus(S, p.id, d) === 'unknown'), sorted = plan.meal_name && !wait.length;
   return head(C.niceDay(d), weatherLine(d, C.localTime()), `<button class="av me" style="background:${esc(mine().color)}" data-do="settings" aria-label="Your settings">${esc(mine().name[0])}</button>`)
     + alertsCard() + askCards() + notesBlock()
+    + (weekend() && !weekRow(C.nextWeek(d)).locked_at ? `<div class="card ask"><h3>Next week's dinners</h3><p class="dim">Not picked yet. The groceries go on the shopping list for you.</p><div class="btns"><button class="btn" data-do="planweek" data-week="${C.nextWeek(d)}">Pick the recipes</button></div></div>` : '')
     + (S.shop ? `<div class="card shop"><h3>${isMe(S.shop.person) ? "You're" : esc(P(S.shop.person).name) + ' is'} at the shops</h3><p class="dim">Since ${C.niceTime(C.localTime(S.shop.at))}</p><div class="btns"><button class="btn" data-do="tab" data-k="shopping">${isMe(S.shop.person) ? 'Open the list' : 'Add something'}</button></div></div>` : '')
     + `<section class="tonight"><p class="dim">${sorted ? 'Tonight is sorted' : 'Dinner tonight'}</p><button class="meal" data-do="tab" data-k="dinner">${plan.meal_name ? esc(plan.meal_name) : 'Not decided yet'}</button>${plan.cook ? `<p class="dim">${isMe(plan.cook) ? "You're" : esc(P(plan.cook).name) + ' is'} cooking</p>` : ''}
       ${done && !again ? '' : `<p class="q">Are you home for dinner?</p>${answerBtns(d)}`}<div class="five">${S.people.map(p => face(p, d)).join('')}</div>${done && !again ? `<div class="said"><span>You said: <b>${ANS[st][0]}</b></span><button class="link" data-do="again">Change</button></div>` : ''}</section>`
@@ -131,22 +132,42 @@ function vKitchen() {
 }
 const whoList = (day) => S.people.map(p => { const [l, c] = ANS[C.dinnerStatus(S, p.id, day)]; return `<div>${dot(p.color)}<span>${esc(p.name)}</span><span class="${c}">${l}</span></div>`; }).join('');
 
-function vDinner() {
-  const d = dinnerDay, t = today(), plan = planOf(d), ms = C.suggestMeals(S, d, { quick, skip });
-  return head('', '') + `<div class="ptitle"><h1>Dinner</h1></div><div class="days">${[...Array(7)].map((_, i) => { const x = C.addDays(t, i), [w, n] = C.niceDay(x).split(' '); return `<button data-do="dday" data-day="${x}" aria-pressed="${x === d}" aria-label="${C.niceDay(x)}">${w}<b>${n}</b></button>`; }).join('')}</div>`
-    + `<div class="card"><p class="dim">${C.niceDay(d, t)}</p><p class="big">${plan.meal_name ? esc(plan.meal_name) : 'Not decided yet'}</p><p class="dim">${plan.cook ? `${isMe(plan.cook) ? "You're" : esc(P(plan.cook).name) + ' is'} cooking` : 'No cook yet'}</p>
-       <div class="btns"><button class="btn alt" data-do="cook">${plan.cook ? 'Change cook' : "Who's cooking?"}</button>${plan.meal_name ? `<button class="btn alt" data-do="clearmeal">Change meal</button>` : ''}</div>${plan.meal_id && S.meals.some(m => m.id === plan.meal_id) ? `<button class="link" data-do="ingredients" data-id="${plan.meal_id}">Add ingredients to shopping</button>` : ''}</div>`
-    + `<div class="card"><b>Are you home${d === t ? ' tonight' : ''}?</b>${answerBtns(d)}<div class="who" style="margin-top:16px">${whoList(d)}</div></div>`
-    + (plan.meal_name ? '' : `<h2>Ideas</h2><div class="chips" style="margin-bottom:10px"><button class="chip" data-do="quick" aria-pressed="${quick}">Quick ones only</button><button class="chip" data-do="more">Show others</button></div>
-       ${ms.length ? `<div class="card list">${ms.map(m => { const v = S.votes.filter(x => x.day === d && x.meal_id === m.id), my = v.some(x => isMe(x.person)); return `<div class="row" style="flex-wrap:wrap"><div class="grow" style="flex-basis:130px"><b>${esc(m.name)}</b>${v.length ? `<p class="dim">${v.length === 1 ? '1 vote' : v.length + ' votes'}: ${esc(C.listNames(v.map(x => nm(x.person))))}</p>` : m.quick ? '<p class="dim">Quick</p>' : ''}</div><button class="chip" aria-pressed="${my}" data-do="vote" data-id="${m.id}" data-on="${my ? '' : 1}">${my ? 'Voted' : 'Vote'}</button><button class="chip" data-do="pick" data-id="${m.id}">Pick</button></div>`; }).join('')}</div>` : '<div class="card"><p>No meals saved yet. Add a few your family likes.</p></div>'}
-       <button class="btn alt wide" data-do="own">Something else</button>`)
-    + `<button class="link" data-do="meals">Edit our meals (${S.meals.length})</button>`;
+const weekRow = (wk) => (S.weeks || []).find(w => w.week === wk) || { week: wk, meals: [], have: [], got: [] };
+const mealOf = (id) => S.meals.find(m => m.id === id), inWeek = (w) => w.meals.map(mealOf).filter(Boolean);
+const weekName = (wk) => wk === C.weekOf(today()) ? 'This week' : 'Next week', votesFor = (wk, id) => S.votes.filter(v => v.day === wk && v.meal_id === id);
+const weekend = () => [0, 6].includes(new Date(today() + 'T00:00:00Z').getUTCDay());
+const voteLine = (v) => v.length ? `${v.length === 1 ? '1 vote' : v.length + ' votes'}: ${C.listNames(v.map(x => nm(x.person)))}` : '';
+function weekRecipes(d, plan) { // the recipes locked in for the week this night is in
+  const w = weekRow(C.weekOf(d)), ms = inWeek(w); if (!ms.length) return '';
+  const night = (m) => S.plans.find(p => p.meal_id === m.id && C.weekOf(p.day) === w.week);
+  return `<h2>${weekName(w.week)}'s recipes</h2><div class="card list">${ms.map(m => { const n = night(m); return `<div class="row"><button class="itm" data-do="recipe" data-id="${m.id}"><span class="grow"><b>${esc(m.name)}</b><br><span class="dim">${n ? C.niceDay(n.day, today()) : m.quick ? 'Quick, not used yet' : 'Not used yet'}</span></span></button>${!n && !plan.meal_name ? `<button class="chip" data-do="pick" data-id="${m.id}">Pick</button>` : ''}</div>`; }).join('')}</div><button class="link" data-do="planweek" data-week="${w.week}">Change these recipes</button>`;
 }
+function nextDinners() { // Saturday's job: choose next week's recipes
+  const nw = C.nextWeek(today()), w = weekRow(nw), ms = inWeek(w);
+  if (w.locked_at && ms.length) return `<h2>Next week's dinners</h2><div class="card"><p>${esc(ms.map(m => m.name).join(', '))}</p><p class="dim">Locked in by ${esc(w.locked_by ? (isMe(w.locked_by) ? 'you' : nm(w.locked_by)) : 'someone')}. The groceries are on the shopping list.</p><div class="btns"><button class="btn alt" data-do="planweek" data-week="${nw}">Change recipes</button></div></div>`;
+  const ideas = C.suggestMeals(S, nw, { skip, count: 3 });
+  return `<h2>Next week's dinners</h2><div class="card ${weekend() ? 'ask' : ''}"><p>Pick 5 or 6 recipes and everything they need goes on the shopping list.</p><div class="btns"><button class="btn" data-do="planweek" data-week="${nw}">Pick the recipes</button></div></div>
+    ${ideas.length ? `<p class="aisle">Vote for what you feel like</p><div class="card list">${ideas.map(m => { const v = votesFor(nw, m.id), my = v.some(x => isMe(x.person)); return `<div class="row"><button class="itm" data-do="recipe" data-id="${m.id}"><span class="grow"><b>${esc(m.name)}</b>${v.length || m.quick ? `<br><span class="dim">${esc(voteLine(v) || 'Quick')}</span>` : ''}</span></button><button class="chip" aria-pressed="${my}" data-do="vote" data-id="${m.id}" data-on="${my ? '' : 1}">${my ? 'Voted' : 'Vote'}</button></div>`; }).join('')}</div><button class="link" data-do="more">Show others</button>` : ''}`;
+}
+function vDinner() {
+  const d = dinnerDay, t = today(), plan = planOf(d), w = weekRow(C.weekOf(d)), has = inWeek(w).length, thisWeek = w.week === C.weekOf(t), ms = has || plan.meal_name ? [] : C.suggestMeals(S, d, { quick, skip });
+  const first = weekend() && !weekRow(C.nextWeek(t)).locked_at;
+  return head('', '') + `<div class="ptitle"><h1>Dinner</h1></div>${first ? nextDinners() + '<h2>Each night</h2>' : ''}<div class="days">${[...Array(7)].map((_, i) => { const x = C.addDays(t, i), [wd, n] = C.niceDay(x).split(' '); return `<button data-do="dday" data-day="${x}" aria-pressed="${x === d}" aria-label="${C.niceDay(x)}">${wd}<b>${n}</b></button>`; }).join('')}</div>`
+    + `<div class="card"><p class="dim">${C.niceDay(d, t)}</p><p class="big">${plan.meal_name ? esc(plan.meal_name) : 'Not decided yet'}</p><p class="dim">${plan.cook ? `${isMe(plan.cook) ? "You're" : esc(P(plan.cook).name) + ' is'} cooking` : 'No cook yet'}</p>
+       ${mealOf(plan.meal_id) ? `<div class="btns"><button class="btn" data-do="recipe" data-id="${plan.meal_id}">See the recipe</button></div>` : ''}<div class="btns"><button class="btn alt" data-do="cook">${plan.cook ? 'Change cook' : "Who's cooking?"}</button>${plan.meal_name ? `<button class="btn alt" data-do="clearmeal">Change meal</button>` : ''}</div>${mealOf(plan.meal_id) && !w.meals.includes(plan.meal_id) ? `<button class="link" data-do="ingredients" data-id="${plan.meal_id}">Add ingredients to shopping</button>` : ''}</div>`
+    + (plan.meal_name || has ? '' : `<h2>Ideas</h2><div class="chips" style="margin-bottom:10px"><button class="chip" data-do="quick" aria-pressed="${quick}">Quick ones only</button><button class="chip" data-do="more">Show others</button></div>
+       ${ms.length ? `<div class="card list">${ms.map(m => `<div class="row"><button class="itm" data-do="recipe" data-id="${m.id}"><span class="grow"><b>${esc(m.name)}</b>${m.quick ? '<br><span class="dim">Quick</span>' : ''}</span></button><button class="chip" data-do="pick" data-id="${m.id}">Pick</button></div>`).join('')}</div>` : '<div class="card"><p>No recipes saved yet. Add a few your family likes.</p></div>'}`)
+    + weekRecipes(d, plan) + (plan.meal_name ? '' : '<button class="btn alt wide" data-do="own">Something else</button>')
+    + `<div class="card" style="margin-top:14px"><b>Are you home${d === t ? ' tonight' : ''}?</b>${answerBtns(d)}<div class="who" style="margin-top:16px">${whoList(d)}</div></div>`
+    + (first || !thisWeek ? '' : nextDinners())
+    + `<button class="link" data-do="meals">Our recipes (${S.meals.length})</button>`;
+}
+const forLine = (g) => { const n = [...new Set((g.for_meals || []).map(e => (mealOf(e.slice(11)) || {}).name).filter(Boolean))]; return n.length ? `<br><span class="dim">${esc(n.join(', '))}</span>` : ''; };
 function drawShopping() { // the add box stays put while the list under it updates, so typing is never interrupted
   if (!$('#glist')) { lastHtml = ''; main.innerHTML = '<div id="ghead"></div><form class="addbar" id="gform"><input id="gin" placeholder="Add milk, eggs, bread" aria-label="Add to the shopping list" autocomplete="off" enterkeyhint="done" maxlength="300"><button class="btn">Add</button></form><div id="glist"></div>'; }
   const open = S.groceries.filter(g => !g.bought_at), done = S.groceries.filter(g => g.bought_at).sort((a, b) => b.bought_at.localeCompare(a.bought_at)), at = S.shop && isMe(S.shop.person);
   const reg = S.regulars.filter(r => !open.some(g => C.sameItem(g.name, r)));
-  const row = (g) => `<div class="row item ${g.bought_at ? 'done' : ''}"><button class="itm" data-do="tick" data-id="${g.id}" data-on="${g.bought_at ? '' : 1}" aria-pressed="${!!g.bought_at}"><span class="tick">${g.bought_at ? '✓' : ''}</span><span class="grow">${esc(g.name)}</span><span class="dim">${esc(nm(g.bought_at ? g.bought_by : g.added_by))}</span></button>${g.bought_at ? '' : `<button class="pic ${g.photo ? 'has' : ''}" data-do="photo" data-id="${g.id}" aria-label="${g.photo ? 'See the photo of' : 'Add a photo of'} ${esc(g.name)}">${CAMERA}</button>`}</div>`;
+  const row = (g) => `<div class="row item ${g.bought_at ? 'done' : ''}"><button class="itm" data-do="tick" data-id="${g.id}" data-on="${g.bought_at ? '' : 1}" aria-pressed="${!!g.bought_at}"><span class="tick">${g.bought_at ? '✓' : ''}</span><span class="grow">${esc(g.name)}${g.amount ? ` <b class="amt">${esc(g.amount)}</b>` : ''}${forLine(g)}</span>${g.bought_at || g.added_by ? `<span class="dim">${esc(nm(g.bought_at ? g.bought_by : g.added_by))}</span>` : ''}</button>${g.bought_at ? '' : `<button class="pic ${g.photo ? 'has' : ''}" data-do="photo" data-id="${g.id}" aria-label="${g.photo ? 'See the photo of' : 'Add a photo of'} ${esc(g.name)}">${CAMERA}</button>`}</div>`;
   const h = head('', '') + `<div class="ptitle"><h1>Shopping</h1><span class="dim">${open.length ? `${open.length} to get` : 'Nothing to get'}</span></div>` + (S.shop && !at ? `<div class="card shop"><b>${esc(P(S.shop.person).name)} is at the shops now.</b> Add what you need.</div>` : '');
   const l = AISLES().map(a => { const x = open.filter(g => g.aisle === a); return x.length ? `<p class="aisle">${a}</p><div class="card list">${x.map(row).join('')}</div>` : ''; }).join('')
     + (reg.length ? `<p class="aisle">Usuals</p><div class="chips">${reg.map(r => `<button class="chip" data-do="reg" data-n="${esc(r)}">${esc(r)}</button>`).join('')}</div>` : '')
@@ -269,18 +290,45 @@ function infoSheet(i, edit) {
     async (f) => { await call('info_save', { id: i && i.id, label: f.get('label'), value: f.get('value') }); toast('Saved'); });
   const del = $('[data-del]', sheet); if (del) del.onclick = async () => { if (await send('info_delete', { id: i.id }, 'Deleted')) close(); };
 }
-function ingredientSheet(m) {
-  const have = (n) => S.groceries.some(g => !g.bought_at && C.sameItem(g.name, n)), list = m.ingredients.filter(n => !have(n));
-  if (!list.length) return toast(m.ingredients.length ? 'It is all on the list already' : 'No ingredients saved for this meal');
-  open('Add to shopping', `<p class="dim">Untick anything you already have.</p>${list.map(n => `<label class="check"><input type="checkbox" name="i" value="${esc(n)}" checked>${esc(n)}</label>`).join('')}<div class="btns"><button class="btn">Add to the list</button></div>`,
-    async (f) => { const items = f.getAll('i').map(name => ({ id: uid(), name })); if (items.length) { later('grocery_add', { items }); toast(items.length === 1 ? 'Added 1 item' : `Added ${items.length} items`); } });
+const amountOf = (line) => { const p = C.parseLine(line); return { ...p, amount: C.addUp([p]) }; };
+const tickRow = (name, val, title, amount, sub, on) => `<label class="check pick"><input type="checkbox" name="${name}" value="${esc(val)}" ${on ? 'checked' : ''}><span class="grow">${esc(title)}${amount ? ` <b class="amt">${esc(amount)}</b>` : ''}${sub ? `<br><span class="dim">${esc(sub)}</span>` : ''}</span></label>`;
+function ingredientSheet(m) { // a recipe picked for one night, outside the week's list
+  const list = m.ingredients.map(amountOf).filter(p => p.name), week = C.weekOf(dinnerDay); if (!list.length) return toast('No ingredients saved for this recipe');
+  open('Add to shopping', `<p class="dim">Untick anything you already have.</p>${list.map((p, i) => tickRow('i', i, p.name, p.amount, '', true)).join('')}<div class="btns"><button class="btn">Add to the list</button></div>`,
+    async (f) => { const on = f.getAll('i'); await call('week_add', { week, meals: [m.id], have: list.filter((_, i) => !on.includes(String(i))).map(p => C.haveKey(m.id, p.name)) }); toast(on.length ? 'On the shopping list' : 'Nothing to buy'); });
 }
-function mealSheet(m) {
-  open(m ? 'Edit meal' : 'New meal', `<label for="m1">Meal</label><input id="m1" name="name" maxlength="80" value="${esc(m ? m.name : '')}"><label for="m2">Ingredients, one per line</label><textarea id="m2" name="ing" style="min-height:170px">${esc(m ? m.ingredients.join('\n') : '')}</textarea><label class="check" style="margin-top:8px"><input type="checkbox" name="quick" ${m && m.quick ? 'checked' : ''}>Quick to make</label><div class="btns"><button class="btn">Save</button>${m ? '<button type="button" class="btn bad" data-del>Delete</button>' : ''}</div>`,
-    async (f) => { await call('meal_save', { id: m && m.id, name: f.get('name'), quick: !!f.get('quick'), ingredients: f.get('ing').split(/[\n,]/) }); toast('Saved'); mealsSheet(); return false; });
-  const del = $('[data-del]', sheet); if (del) del.onclick = async () => { if (await send('meal_delete', { id: m.id }, 'Deleted')) mealsSheet(); };
+// Saturday: tick the recipes, untick what is in the cupboard, lock it in.
+function planSheet(week, sel) {
+  const t = today(), w = weekRow(week), on = new Set(sel || w.meals), last = (id) => S.plans.filter(p => p.meal_id === id && p.day < t).map(p => p.day).sort().pop() || ((S.weeks || []).some(x => x.week < week && x.meals.includes(id)) ? 'x' : '');
+  const ms = [...S.meals].sort((a, b) => on.has(b.id) - on.has(a.id) || votesFor(week, b.id).length - votesFor(week, a.id).length || !!last(a.id) - !!last(b.id) || a.name.localeCompare(b.name));
+  const sub = (m) => { const v = votesFor(week, m.id), l = last(m.id); return [voteLine(v), l === 'x' ? 'Had recently' : l ? `Had ${C.niceDay(l)}` : '', m.quick ? 'Quick' : ''].filter(Boolean).join('. '); };
+  open('Pick the recipes', `<div class="chips">${[C.weekOf(t), C.nextWeek(t)].map(x => `<button type="button" class="chip" data-w="${x}" aria-pressed="${x === week}">${weekName(x)}</button>`).join('')}</div><p class="dim" style="margin:10px 0 4px">Monday ${C.niceDay(week).slice(4)} to Sunday ${C.niceDay(C.addDays(week, 6)).slice(4)}. Pick 5 or 6.</p>
+    ${ms.map(m => tickRow('m', m.id, m.name, '', sub(m), on.has(m.id))).join('')}<button type="button" class="link" data-new>Add a new recipe</button><div class="btns stick"><button class="btn" id="pgo"></button></div>`,
+    async (f) => { const ids = f.getAll('m'); if (!ids.length && !w.meals.length) throw new Error('Pick at least one recipe.'); if (!ids.length) { await call('week_save', { week, meals: [], have: [] }); toast('Cleared, and the groceries came off the list'); return; } buySheet(week, ids); return false; });
+  const chosen = () => $$('input[name=m]:checked', sheet).map(x => x.value), count = () => { const n = chosen().length; $('#pgo').textContent = n ? `See the groceries for ${n}` : w.meals.length ? 'Clear the week' : 'Pick some recipes'; };
+  $$('input[name=m]', sheet).forEach(x => x.onchange = count); count();
+  $$('[data-w]', sheet).forEach(b => b.onclick = () => planSheet(b.dataset.w));
+  $('[data-new]', sheet).onclick = () => { const ids = chosen(), had = new Set(S.meals.map(m => m.id)); mealSheet(null, () => planSheet(week, [...ids, ...S.meals.filter(m => !had.has(m.id)).map(m => m.id)])); };
 }
-function mealsSheet() { open('Our meals', `<button type="button" class="btn wide" data-new style="margin:6px 0 12px">Add a meal</button><div class="card list">${S.meals.map(m => `<button type="button" class="row" data-m="${m.id}"><span class="grow">${esc(m.name)}</span><span class="dim">${m.quick ? 'Quick' : ''}</span></button>`).join('')}</div>`); $('[data-new]', sheet).onclick = () => mealSheet(); $$('[data-m]', sheet).forEach(b => b.onclick = () => mealSheet(S.meals.find(m => m.id === b.dataset.m))); }
+function buySheet(week, ids) {
+  const w = weekRow(week), all = C.weekNeeds(S.meals, [{ week, meals: ids, got: w.got }]), keys = (x) => x.for_meals.map(e => C.haveKey(e.slice(11), x.name)), names = (x) => x.for_meals.map(e => mealOf(e.slice(11)).name).join(', ');
+  open('Groceries for the week', `<p class="dim">${all.length ? 'Untick anything you already have at home.' : 'Everything for these is already bought.'}</p>${C.AISLES.map(a => { const x = all.filter(i => i.aisle === a); return x.length ? `<p class="aisle">${a}</p>${x.map(i => tickRow('i', i.key, i.name, i.amount, names(i), !keys(i).every(k => (w.have || []).includes(k)))).join('')}` : ''; }).join('')}
+    <div class="btns stick"><button type="button" class="btn alt" data-back>Back</button><button class="btn">${w.locked_at ? 'Save' : 'Lock it in'}</button></div>`,
+    async (f) => { const on = f.getAll('i'); await call('week_save', { week, meals: ids, have: all.filter(x => !on.includes(x.key)).flatMap(keys) }); toast(on.length ? `Locked in. ${on.length} ${on.length === 1 ? 'thing is' : 'things are'} on the shopping list` : 'Locked in. Nothing to buy'); });
+  $('[data-back]', sheet).onclick = () => planSheet(week, ids);
+}
+function recipeSheet(m, back) {
+  if (!m) return toast('That recipe has been deleted');
+  const steps = (m.method || '').split('\n').map(x => x.trim()).filter(Boolean);
+  open(esc(m.name), `<p class="aisle">Ingredients${m.ingredients.some(l => amountOf(l).amount) ? ', enough for 5' : ''}</p><div class="card list">${m.ingredients.map(amountOf).map(p => `<div class="row"><span class="grow">${esc(p.name)}</span><b class="amt">${esc(p.amount || '')}</b></div>`).join('') || '<div class="row dim">None saved</div>'}</div>${steps.length ? `<p class="aisle">Method</p><ol class="steps">${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}<div class="btns"><button type="button" class="btn alt" data-edit>Edit recipe</button></div>`);
+  $('[data-edit]', sheet).onclick = () => mealSheet(m, () => recipeSheet(mealOf(m.id), back));
+}
+function mealSheet(m, back = mealsSheet) {
+  open(m ? 'Edit recipe' : 'New recipe', `<label for="m1">Recipe</label><input id="m1" name="name" maxlength="80" value="${esc(m ? m.name : '')}"><label for="m2">Ingredients for 5, one per line</label><textarea id="m2" name="ing" style="min-height:170px" placeholder="1 kg beef mince&#10;2 onions&#10;Soy sauce">${esc(m ? m.ingredients.join('\n') : '')}</textarea><label for="m3">Method, one step per line (optional)</label><textarea id="m3" name="method" maxlength="3000" style="min-height:130px">${esc(m && m.method || '')}</textarea><label class="check" style="margin-top:8px"><input type="checkbox" name="quick" ${m && m.quick ? 'checked' : ''}>Quick to make</label><div class="btns"><button class="btn">Save</button>${m ? '<button type="button" class="btn bad" data-del>Delete</button>' : ''}</div>`,
+    async (f) => { await call('meal_save', { id: m && m.id, name: f.get('name'), quick: !!f.get('quick'), method: f.get('method'), ingredients: f.get('ing').split(/[\n,]/) }); toast('Saved'); back(); return false; });
+  const del = $('[data-del]', sheet); if (del) del.onclick = async () => { if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'Tap again'; return; } if (await send('meal_delete', { id: m.id }, 'Deleted')) mealsSheet(); };
+}
+function mealsSheet() { open('Our recipes', `<button type="button" class="btn wide" data-new style="margin:6px 0 12px">Add a recipe</button><div class="card list">${S.meals.map(m => `<button type="button" class="row" data-m="${m.id}"><span class="grow">${esc(m.name)}</span><span class="dim">${m.quick ? 'Quick' : ''}</span></button>`).join('')}</div>`); $('[data-new]', sheet).onclick = () => mealSheet(); $$('[data-m]', sheet).forEach(b => b.onclick = () => recipeSheet(mealOf(b.dataset.m))); }
 function settingsSheet() {
   const p = mine();
   open('Your settings', `<p class="dim">Signed in as ${esc(p.name)}. Notifications are ${p.alerts ? 'on' : 'off'}.</p><div class="btns"><button type="button" class="btn alt" data-do="alerts">${p.alerts ? 'Send a test' : 'Turn on notifications'}</button></div>
@@ -332,8 +380,8 @@ const DO = {
   again: () => { again = true; draw(); },
   answer: (d) => { again = false; const a = S.answers.find(x => x.person === me && x.day === d.day); if (a) a.answer = d.a; else S.answers.push({ person: me, day: d.day, answer: d.a }); if (sheet.open) close(); draw(); send('dinner_answer', { day: d.day, answer: d.a }).then(j => { if (!j) refresh(); else toast({ yes: "You're in", late: "They'll save you a plate", no: 'No dinner for you' }[d.a]); }); },
   dday: (d) => { dinnerDay = d.day; skip = 0; draw(); }, quick: () => { quick = !quick; skip = 0; draw(); }, more: () => { skip++; draw(); },
-  vote: (d) => send('vote', { day: dinnerDay, meal_id: d.id, on: !!d.on }), clearmeal: () => send('plan', { day: dinnerDay, meal_id: null }), meals: mealsSheet, ingredients: (d) => ingredientSheet(S.meals.find(m => m.id === d.id)),
-  pick: async (d) => { const m = S.meals.find(x => x.id === d.id); if (await send('plan', { day: dinnerDay, meal_id: m.id }) && m.ingredients.length) ingredientSheet(m); },
+  vote: (d) => send('vote', { day: C.nextWeek(today()), meal_id: d.id, on: !!d.on }), clearmeal: () => send('plan', { day: dinnerDay, meal_id: null }), meals: () => mealsSheet(), ingredients: (d) => ingredientSheet(mealOf(d.id)), recipe: (d) => recipeSheet(mealOf(d.id)), planweek: (d) => planSheet(d.week),
+  pick: async (d) => { const m = S.meals.find(x => x.id === d.id); if (await send('plan', { day: dinnerDay, meal_id: m.id }) && m.ingredients.length && !weekRow(C.weekOf(dinnerDay)).meals.includes(m.id)) ingredientSheet(m); },
   own: () => open('Something else', `<label for="o1">What's for dinner?</label><input id="o1" name="n" maxlength="80" placeholder="Takeaway"><label>Or pick one of ours</label><div class="chips">${S.meals.map(m => `<button type="button" class="chip" data-m="${m.id}">${esc(m.name)}</button>`).join('')}</div><div class="btns"><button class="btn">Save</button></div>`, async (f) => { if (!f.get('n').trim()) throw new Error('Type a meal or pick one.'); await call('plan', { day: dinnerDay, meal_id: null, meal_name: f.get('n') }); }) || $$('[data-m]', sheet).forEach(b => b.onclick = () => { close(); DO.pick({ id: b.dataset.m }); }),
   cook: () => { open("Who's cooking?", `<div class="card list">${S.people.map(p => `<button type="button" class="row" data-c="${p.id}">${av(p)}<b>${esc(nm(p.id))}</b></button>`).join('')}<button type="button" class="row" data-c="">Nobody yet</button></div><p class="dim">They get a headcount at 4:30pm.</p>`); $$('[data-c]', sheet).forEach(b => b.onclick = async () => { close(); await send('plan', { day: dinnerDay, cook: b.dataset.c || null }); }); },
   tick: (d) => { later('grocery_tick', { id: d.id, on: !!d.on }); if (d.on && !S.groceries.some(g => !g.bought_at) && S.groceries.length > 2) { toast('That is everything'); import('./vendor/confetti.js').then(m => m.default({ particleCount: 90, spread: 75, startVelocity: 38, origin: { y: .75 }, colors: ['#C2412D', '#F0B92A', '#27506F', '#5C8A45'], disableForReducedMotion: true })).catch(() => {}); } }, reg: (d) => addItems(d.n), shops: (d) => send('shops', { on: !!d.on }, d.on ? 'Everyone has been told' : ''),

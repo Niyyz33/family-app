@@ -9,3 +9,4 @@ A small home screen app: dinner, shopping, cars, calendar, house info, notificat
 - Bin days: Brisbane City Council open data (CC BY 4.0), refreshed by the server; only a weekday and zone are stored
 - Phone calendars subscribe with a private link per person; the kitchen tablet picks "This is a tablet for the kitchen" when it is set up and can only look
 - Fonts and confetti are kept in the project, licences in `vendor/LICENSES.txt`
+- Weekly dinners: recipes are locked in for a Monday to Sunday week (`fam_weeks`), and `groceryPlan` in `core.js` keeps the shopping list matching them. Ingredients are written "1 kg beef mince" for 5 people. `recipes.sql` holds the starter recipes

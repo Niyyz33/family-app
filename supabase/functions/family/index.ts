@@ -19,23 +19,34 @@ const time = (v: unknown) => { if (v === null || v === undefined || v === '') re
 const text = (v: unknown, max: number, what: string) => { const t = String(v ?? '').trim().slice(0, max); if (!t) throw new Bad(`${what} is empty.`); return t; };
 const uuid = (v: unknown) => { const u = String(v ?? ''); if (!/^[0-9a-f-]{36}$/i.test(u)) throw new Bad('Something went wrong. Close the app and open it again.'); return u; };
 
+const boughtForWeeks = () => ok(db.from('fam_groceries').select('name,for_meals').neq('for_meals', '{}').gt('bought_at', new Date(Date.now() - 28 * 864e5).toISOString()));
+// Makes the shopping list match the locked-in recipes. Safe to run any number of times.
+async function syncGroceries() {
+  const today = C.localDay(), [open, meals, weeks, bought] = await Promise.all([ok(db.from('fam_groceries').select('*').is('bought_at', null).order('added_at')), ok(db.from('fam_meals').select('*')), ok(db.from('fam_weeks').select('*').gte('week', C.weekOf(today)).order('week')), boughtForWeeks()]);
+  const p = C.groceryPlan(open, meals, C.withGot(weeks, bought), today);
+  if (p.insert.length) await ok(db.from('fam_groceries').insert(p.insert.map((x: Any) => ({ ...x, id: crypto.randomUUID() }))));
+  await Promise.all(p.update.map(({ id, ...x }: Any) => ok(db.from('fam_groceries').update(x).eq('id', id))));
+  if (p.remove.length) await ok(db.from('fam_groceries').delete().in('id', p.remove).is('bought_at', null));
+}
+
 async function load() {
   const today = C.localDay(), since = new Date(Date.now() - 12 * 3600e3).toISOString();
-  const [people, meals, answers, plans, votes, groceries, bought, shops, cars, bookings, events, house, info, subs, objections, notes, photos] = await Promise.all([
+  const [people, meals, answers, plans, votes, groceries, bought, shops, cars, bookings, events, house, info, subs, objections, notes, photos, weeks, forWeek] = await Promise.all([
     ok(db.from('fam_people').select('*').order('sort')), ok(db.from('fam_meals').select('*').order('name')),
     ok(db.from('fam_answers').select('day,person,answer').gte('day', C.addDays(today, -1))), ok(db.from('fam_plans').select('*').gte('day', C.addDays(today, -14))),
     ok(db.from('fam_votes').select('*').gte('day', today)), ok(db.from('fam_groceries').select('*').or(`bought_at.is.null,bought_at.gt.${since}`).order('added_at')),
-    ok(db.from('fam_groceries').select('name').not('bought_at', 'is', null).order('bought_at', { ascending: false }).limit(400)), ok(db.from('fam_shops').select('*')),
+    ok(db.from('fam_groceries').select('name').eq('for_meals', '{}').not('bought_at', 'is', null).order('bought_at', { ascending: false }).limit(400)), ok(db.from('fam_shops').select('*')),
     ok(db.from('fam_cars').select('*').order('sort')), ok(db.from('fam_bookings').select('*').eq('status', 'booked').gt('ends', new Date().toISOString()).order('starts')),
     ok(db.from('fam_events').select('*').order('start_day')), ok(db.from('fam_house').select('*').order('sort')), ok(db.from('fam_info').select('*').order('label')), ok(db.from('fam_push_subs').select('person')), ok(db.from('fam_objections').select('booking,person,note,reply')),
     ok(db.from('fam_notes').select('id,person,text,until,at').gt('until', new Date().toISOString()).order('at', { ascending: false })), ok(db.from('fam_photos').select('item')),
+    ok(db.from('fam_weeks').select('*').gte('week', C.addDays(C.weekOf(today), -7)).order('week')), boughtForWeeks(),
   ]);
   const n: Record<string, { name: string; n: number }> = {};
   for (const b of bought) { const k = b.name.toLowerCase(); (n[k] ??= { name: b.name, n: 0 }).n++; }
   const regulars = Object.values(n).filter(x => x.n > 1).sort((a, b) => b.n - a.n).map(x => x.name);
   for (const s of ['Milk', 'Bread', 'Eggs', 'Bananas', 'Cheese', 'Butter', 'Chicken', 'Toilet paper', 'Coffee', 'Cereal']) if (regulars.length < 10 && !regulars.some(r => C.sameItem(r, s))) regulars.push(s);
   const pics = new Set(photos.map((p: Any) => p.item)), on = new Set(subs.map((s: Any) => s.person)), shop = shops[0]?.person && Date.now() - +new Date(shops[0].at) < 45 * 60e3 ? shops[0] : null;
-  return { people: people.map((p: Any) => ({ ...p, alerts: on.has(p.id) })), meals, answers, plans, votes, notes, groceries: groceries.map((g: Any) => ({ ...g, photo: pics.has(g.id) })), regulars: regulars.slice(0, 12), shop, cars, bookings: bookings.map((b: Any) => ({ ...b, objections: objections.filter((o: Any) => o.booking === b.id) })), events, house, info } as Any;
+  return { people: people.map((p: Any) => ({ ...p, alerts: on.has(p.id) })), meals, weeks: C.withGot(weeks, forWeek), answers, plans, votes, notes, groceries: groceries.map((g: Any) => ({ ...g, photo: pics.has(g.id) })), regulars: regulars.slice(0, 12), shop, cars, bookings: bookings.map((b: Any) => ({ ...b, objections: objections.filter((o: Any) => o.booking === b.id) })), events, house, info } as Any;
 }
 
 async function deliver(person: string, payload: Any) {
@@ -110,13 +121,32 @@ async function act(b: Any, me: Any, people: Any[]) {
     case 'vote': { const k = { day: day(b.day), meal_id: uuid(b.meal_id), person: me.id }; await ok(b.on ? db.from('fam_votes').upsert(k) : db.from('fam_votes').delete().match(k)); return; }
     case 'meal_save': {
       const row: Any = { name: text(b.name, 80, 'The meal name'), quick: !!b.quick, ingredients: (Array.isArray(b.ingredients) ? b.ingredients : []).map((x: Any) => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 40) };
-      if (b.id) await ok(db.from('fam_meals').update(row).eq('id', uuid(b.id))); else await ok(db.from('fam_meals').insert(row)); return;
+      if ('method' in b) row.method = String(b.method ?? '').trim().slice(0, 3000) || null;
+      if (b.id) await ok(db.from('fam_meals').update(row).eq('id', uuid(b.id))); else await ok(db.from('fam_meals').insert(row));
+      if (b.id) await syncGroceries(); return;
     }
-    case 'meal_delete': await ok(db.from('fam_meals').delete().eq('id', uuid(b.id))); return;
+    case 'meal_delete': await ok(db.from('fam_meals').delete().eq('id', uuid(b.id))); await syncGroceries(); return;
+    // The week's dinners: lock in the recipes and the shopping list follows.
+    case 'week_save': case 'week_add': {
+      const week = day(b.week); if (C.weekOf(week) !== week || week < C.weekOf(today)) throw new Bad('That week has already gone.');
+      const known = (await ok(db.from('fam_meals').select('id,name'))), [old] = await ok(db.from('fam_weeks').select('*').eq('week', week));
+      const asked = [...new Set((Array.isArray(b.meals) ? b.meals : []).map(uuid))].slice(0, 14), picked = asked.filter(id => known.some((m: Any) => m.id === id));
+      const have = [...new Set((Array.isArray(b.have) ? b.have : []).map((x: Any) => String(x).slice(0, 120)))].slice(0, 400);
+      if (b.action === 'week_add') {
+        const keep = (old?.have ?? []).filter((h: string) => !picked.includes(h.slice(0, 36)));
+        await ok(db.from('fam_weeks').upsert({ week, meals: [...new Set([...(old?.meals ?? []), ...picked])], have: [...keep, ...have] })); await syncGroceries(); return;
+      }
+      if (!picked.length) await ok(db.from('fam_weeks').delete().eq('week', week));
+      else await ok(db.from('fam_weeks').upsert({ week, meals: picked, have, locked_by: old?.locked_by ?? me.id, locked_at: old?.locked_at ?? new Date().toISOString() }));
+      await syncGroceries();
+      if (picked.length && !old?.locked_at) await push(people, await home(others), { type: 'dinner', title: `${me.name} locked in ${week > today ? "next week's" : "this week's"} dinners`, body: picked.map(id => known.find((m: Any) => m.id === id).name).join(', ').slice(0, 170), go: 'dinner', tag: 'week-' + week });
+      return;
+    }
     case 'grocery_add': {
-      const open = await ok(db.from('fam_groceries').select('id,name').is('bought_at', null)), rows: Any[] = [];
+      const open = await ok(db.from('fam_groceries').select('id,name,added_by').is('bought_at', null)), rows: Any[] = [];
       for (const i of (Array.isArray(b.items) ? b.items : []).slice(0, 60)) {
-        const name = text(i.name, 80, 'The item'); if ([...open, ...rows].some((o: Any) => C.sameItem(o.name, name))) continue;
+        const name = text(i.name, 80, 'The item'), on = [...open, ...rows].find((o: Any) => C.sameItem(o.name, name));
+        if (on) { if (!on.added_by) await ok(db.from('fam_groceries').update({ added_by: me.id }).eq('id', on.id)); continue; } // someone wants it anyway, so it stays if the recipes change
         rows.push({ id: uuid(i.id), name, aisle: C.aisleFor(name), added_by: me.id });
       }
       if (!rows.length) return;
@@ -126,7 +156,14 @@ async function act(b: Any, me: Any, people: Any[]) {
       return;
     }
     case 'grocery_tick': await ok(db.from('fam_groceries').update(b.on ? { bought_by: me.id, bought_at: new Date().toISOString() } : { bought_by: null, bought_at: null }).eq('id', uuid(b.id))); return;
-    case 'grocery_remove': await ok(db.from('fam_groceries').delete().eq('id', uuid(b.id))); return;
+    case 'grocery_remove': {
+      const [g] = await ok(db.from('fam_groceries').delete().eq('id', uuid(b.id)).select('name,for_meals'));
+      for (const wk of new Set<string>((g?.for_meals ?? []).map((e: string) => e.slice(0, 10)))) { // taken off by hand: remember it, so the recipes do not put it back
+        const [w] = await ok(db.from('fam_weeks').select('have').eq('week', wk)); if (!w) continue;
+        await ok(db.from('fam_weeks').update({ have: [...new Set([...w.have, ...g.for_meals.filter((e: string) => e.startsWith(wk)).map((e: string) => C.haveKey(e.slice(11), g.name))])] }).eq('week', wk));
+      }
+      return;
+    }
     case 'photo_save': {
       const d = String(b.data ?? ''); if (!/^\/9j\/[A-Za-z0-9+/]+=*$/.test(d) || d.length > 590000) throw new Bad('That photo could not be used. Try another one.');
       const item = uuid(b.id), [g] = await ok(db.from('fam_groceries').select('id').eq('id', item)); if (!g) throw new Bad('That item is gone from the list.');
